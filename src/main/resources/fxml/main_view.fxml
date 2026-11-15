@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ProgressBar?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.control.Tooltip?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+
+<StackPane xmlns="http://javafx.com/javafx/21"
+           xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="com.shadow.dixeolauncher.ui.controller.MainController"
+           styleClass="transparent-root">
+
+    <StackPane styleClass="window-shell">
+        <BorderPane styleClass="window-layout">
+
+            <!-- Barra Superior (36px) con arrastre -->
+            <top>
+                <HBox fx:id="topBar" styleClass="top-bar" alignment="CENTER_LEFT" spacing="10" prefHeight="36" minHeight="36" maxHeight="36">
+                    <padding>
+                        <Insets top="0" right="10" bottom="0" left="14"/>
+                    </padding>
+
+                    <HBox alignment="CENTER_LEFT" spacing="8">
+                        <Region styleClass="brand-diamond"/>
+                        <Label text="DIXEO LAUNCHER" styleClass="top-title-primary"/>
+                    </HBox>
+
+                    <Region HBox.hgrow="ALWAYS"/>
+
+                    <HBox alignment="CENTER_RIGHT" spacing="4">
+                        <Button fx:id="discordButton" text="DISCORD" onAction="#onDiscordClick" styleClass="top-discord-btn">
+                            <tooltip>
+                                <Tooltip text="Abrir Discord del evento"/>
+                            </tooltip>
+                        </Button>
+                        <Button fx:id="settingsTopButton" text="⚙" onAction="#onSettingsClick" styleClass="top-icon-btn">
+                            <tooltip>
+                                <Tooltip text="Configuracion"/>
+                            </tooltip>
+                        </Button>
+                        <Button fx:id="minimizeButton" text="—" onAction="#onMinimizeClick" styleClass="top-icon-btn">
+                            <tooltip>
+                                <Tooltip text="Minimizar"/>
+                            </tooltip>
+                        </Button>
+                        <Button fx:id="closeButton" text="✕" onAction="#onCloseClick" styleClass="top-close-btn">
+                            <tooltip>
+                                <Tooltip text="Cerrar launcher"/>
+                            </tooltip>
+                        </Button>
+                    </HBox>
+                </HBox>
+            </top>
+
+            <!-- Zona Central 100% despejada para el fondo + titulo en esquina inferior derecha -->
+            <center>
+                <StackPane styleClass="hero-canvas">
+                    <Region styleClass="hero-gradient-overlay"/>
+
+                    <VBox fx:id="brandCornerBox"
+                          StackPane.alignment="BOTTOM_RIGHT"
+                          alignment="BOTTOM_RIGHT"
+                          pickOnBounds="false"
+                          maxWidth="460"
+                          maxHeight="140"
+                          spacing="-6">
+                        <StackPane.margin>
+                            <Insets top="0" right="30" bottom="22" left="0"/>
+                        </StackPane.margin>
+
+                        <Label text="LAS ESCONDIDAS" styleClass="hero-title-main"/>
+                        <Label text="SIMBÓLICAS" styleClass="hero-title-accent"/>
+                    </VBox>
+                </StackPane>
+            </center>
+
+            <!-- Barra Inferior (88px, fondo Obsidiana #0E111A) -->
+            <bottom>
+                <HBox styleClass="bottom-bar" alignment="CENTER_LEFT" spacing="16" prefHeight="88" minHeight="88" maxHeight="88">
+                    <padding>
+                        <Insets top="12" right="22" bottom="12" left="22"/>
+                    </padding>
+
+                    <!-- Izquierda: Avatar de skin en tiempo real + campo de nombre -->
+                    <HBox alignment="CENTER_LEFT" spacing="10">
+                        <StackPane fx:id="avatarContainer"
+                                   styleClass="avatar-frame"
+                                   prefWidth="42" prefHeight="42"
+                                   minWidth="42" minHeight="42"
+                                   maxWidth="42" maxHeight="42">
+                            <ImageView fx:id="avatarImageView"
+                                       fitWidth="32"
+                                       fitHeight="32"
+                                       preserveRatio="true"
+                                       smooth="false"/>
+                        </StackPane>
+                        <TextField fx:id="usernameField"
+                                   promptText="Ingrese su nombre"
+                                   styleClass="username-input"
+                                   prefWidth="230"
+                                   prefHeight="42"
+                                   minHeight="42"
+                                   maxHeight="42"/>
+                    </HBox>
+
+                    <!-- Centro: Progreso minimalista y texto de estado discreto (solo visible al descargar/arrancar/error) -->
+                    <VBox fx:id="statusContainer" alignment="CENTER" spacing="6" HBox.hgrow="ALWAYS" visible="false">
+                        <padding>
+                            <Insets top="0" right="8" bottom="0" left="8"/>
+                        </padding>
+                        <Label fx:id="statusLabel" text="" alignment="CENTER" textAlignment="CENTER" styleClass="status-label"/>
+                        <ProgressBar fx:id="launchProgressBar" progress="0.0" maxWidth="Infinity" styleClass="slim-progress-bar"/>
+                    </VBox>
+
+                    <!-- Derecha: CONFIGURAR a la izquierda del boton protagonista JUGAR -->
+                    <HBox alignment="CENTER_RIGHT" spacing="12">
+                        <Button fx:id="configureButton"
+                                text="CONFIGURAR"
+                                onAction="#onSettingsClick"
+                                styleClass="btn-configure"
+                                prefHeight="42"
+                                minHeight="42"
+                                maxHeight="42"
+                                prefWidth="132"/>
+                        <Button fx:id="playButton"
+                                text="JUGAR"
+                                onAction="#onPlayClick"
+                                styleClass="btn-play"
+                                prefWidth="226"
+                                prefHeight="46"
+                                minHeight="46"
+                                maxHeight="46"/>
+                    </HBox>
+                </HBox>
+            </bottom>
+
+        </BorderPane>
+
+        <!-- Capa Modal Superpuesta para Configuracion -->
+        <fx:include fx:id="settingsModal" source="settings_modal.fxml"/>
+    </StackPane>
+</StackPane>

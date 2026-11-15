@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.CheckBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.Slider?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+
+<StackPane fx:id="modalBackdrop"
+           xmlns="http://javafx.com/javafx/21"
+           xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="com.shadow.dixeolauncher.ui.controller.SettingsModalController"
+           onMouseClicked="#onBackdropClick"
+           styleClass="modal-backdrop">
+
+    <VBox fx:id="modalCard"
+          onMouseClicked="#onConsumeClick"
+          styleClass="modal-card"
+          maxWidth="520"
+          maxHeight="470"
+          spacing="14">
+        <padding>
+            <Insets top="20" right="24" bottom="20" left="24"/>
+        </padding>
+
+        <!-- Cabecera Modal -->
+        <HBox alignment="CENTER_LEFT" spacing="10">
+            <Region styleClass="card-bar-cyan"/>
+            <VBox spacing="2">
+                <Label text="CONFIGURACION DEL LANZADOR" styleClass="modal-title"/>
+                <Label text="Ajusta memoria RAM, instancia aislada, resolucion y volumen" styleClass="modal-subtitle"/>
+            </VBox>
+            <Region HBox.hgrow="ALWAYS"/>
+            <Button fx:id="closeModalTopBtn" text="✕" onAction="#onCancel" styleClass="top-icon-btn"/>
+        </HBox>
+
+        <Region styleClass="modal-divider"/>
+
+        <!-- Memoria RAM -->
+        <VBox spacing="6">
+            <HBox alignment="CENTER_LEFT">
+                <Label text="MEMORIA RAM ASIGNADA" styleClass="form-label"/>
+                <Region HBox.hgrow="ALWAYS"/>
+                <Label fx:id="ramValueLabel" text="4.0 GB (4096 MB)" styleClass="ram-value-pill"/>
+            </HBox>
+            <Slider fx:id="ramSlider" styleClass="tactical-slider" showTickLabels="true" showTickMarks="true"/>
+        </VBox>
+
+        <!-- Ruta de instancia -->
+        <VBox spacing="5">
+            <Label text="DIRECTORIO DE INSTANCIA (.dixeolauncher)" styleClass="form-label"/>
+            <HBox spacing="8" alignment="CENTER_LEFT">
+                <TextField fx:id="instanceDirField" HBox.hgrow="ALWAYS" styleClass="modal-input"/>
+                <Button fx:id="browseBtn" text="Examinar..." onAction="#onBrowseInstanceDir" styleClass="btn-secondary-small"/>
+            </HBox>
+        </VBox>
+
+        <!-- Resolucion -->
+        <VBox spacing="5">
+            <Label text="RESOLUCION (ANCHO x ALTO)" styleClass="form-label"/>
+            <HBox spacing="10" alignment="CENTER_LEFT">
+                <TextField fx:id="resWidthField" prefWidth="110" promptText="1280" styleClass="modal-input"/>
+                <Label text="x" styleClass="form-label"/>
+                <TextField fx:id="resHeightField" prefWidth="110" promptText="720" styleClass="modal-input"/>
+            </HBox>
+        </VBox>
+
+        <!-- Volumen de Interfaz (UI Audio) -->
+        <VBox spacing="6">
+            <HBox alignment="CENTER_LEFT">
+                <Label text="VOLUMEN DE INTERFAZ (UI AUDIO)" styleClass="form-label"/>
+                <Region HBox.hgrow="ALWAYS"/>
+                <Label fx:id="volumeValueLabel" text="80%" styleClass="ram-value-pill"/>
+            </HBox>
+            <Slider fx:id="volumeSlider" styleClass="tactical-slider" showTickLabels="true" showTickMarks="true"/>
+        </VBox>
+
+        <!-- Checkbox cerrar al lanzar -->
+        <CheckBox fx:id="closeOnLaunchCheck"
+                  text="Cerrar DixeoLauncher automáticamente al iniciar Minecraft"
+                  styleClass="tactical-checkbox"/>
+
+        <!-- Error de validacion -->
+        <Label fx:id="validationErrorLabel" text="" styleClass="validation-error"/>
+
+        <Region styleClass="modal-divider"/>
+
+        <!-- Pie Modal -->
+        <HBox alignment="CENTER_RIGHT" spacing="10">
+            <Button fx:id="resetBtn" text="Restablecer" onAction="#onResetDefaults" styleClass="btn-secondary-small"/>
+            <Region HBox.hgrow="ALWAYS"/>
+            <Button fx:id="cancelBtn" text="Cancelar" onAction="#onCancel" styleClass="btn-configure"/>
+            <Button fx:id="saveBtn" text="Guardar Cambios" onAction="#onSave" styleClass="btn-save"/>
+        </HBox>
+    </VBox>
+</StackPane>
