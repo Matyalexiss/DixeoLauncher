@@ -5,6 +5,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.shadow.dixeolauncher.model.LauncherConfig;
+import com.shadow.dixeolauncher.service.diagnostic.DiagnosticService;
+import com.shadow.dixeolauncher.service.updater.JavaRuntimeService;
+import com.shadow.dixeolauncher.service.updater.MojangLibrariesService;
 import javafx.application.Platform;
 
 import java.io.File;
@@ -13,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -30,6 +35,7 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 
 // Servicio de resolucion de librerias Fabric/1.21.4 con Gson y lanzamiento optimizado mediante ProcessBuilder
@@ -38,26 +44,22 @@ public final class MinecraftLaunchService {
 	public static final String MINECRAFT_VERSION = "1.21.4";
 	public static final String FABRIC_MAIN_CLASS = "net.fabricmc.loader.impl.launch.knot.KnotClient";
 	public static final String EVENT_SERVER_ADDRESS = "";
-	public static final String OPTIMAL_JVM_ARGS =
-		"-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=50 "
-		+ "-XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC "
-		+ "-XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 "
-		+ "-XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 "
-		+ "-XX:InitiatingHeapOccupancyPercent=15";
+	public static final String OPTIMAL_JVM_ARGS = "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=50 "
+			+ "-XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC "
+			+ "-XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 "
+			+ "-XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 "
+			+ "-XX:InitiatingHeapOccupancyPercent=15";
 
 	private static final List<String> PREFERRED_VERSION_IDS = List.of(
-		"Escondidas",
-		"EscondidasMola",
-		"fabric-loader-0.16.10-1.21.4",
-		"1.21.4-fabric",
-		"1.21.4"
-	);
+			"Escondidas",
+			"EscondidasMola",
+			"1.21.4-fabric");
 
 	public record LaunchOutcome(
-		boolean processStarted,
-		String statusMessage,
-		Path commandScriptPath
-	) {
+			boolean processStarted,
+			String statusMessage,
+			Path commandScriptPath,
+			Process process) {
 	}
 
 	private static final ExecutorService LAUNCH_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
@@ -67,31 +69,27 @@ public final class MinecraftLaunchService {
 	});
 
 	public CompletableFuture<LaunchOutcome> launchGameAsync(
-		LauncherConfig config,
-		String resolvedAssetIndexId,
-		Consumer<String> statusCallback
-	) {
+			LauncherConfig config,
+			String resolvedAssetIndexId,
+			Consumer<String> statusCallback) {
 		return launchGameAsync(config, resolvedAssetIndexId, statusCallback, null);
 	}
 
 	public CompletableFuture<LaunchOutcome> launchGameAsync(
-		LauncherConfig config,
-		String resolvedAssetIndexId,
-		Consumer<String> statusCallback,
-		Consumer<String> onEarlyCrash
-	) {
+			LauncherConfig config,
+			String resolvedAssetIndexId,
+			Consumer<String> statusCallback,
+			Consumer<String> onEarlyCrash) {
 		return CompletableFuture.supplyAsync(
-			() -> launchInternal(config, resolvedAssetIndexId, statusCallback, onEarlyCrash),
-			LAUNCH_EXECUTOR
-		);
+				() -> launchInternal(config, resolvedAssetIndexId, statusCallback, onEarlyCrash),
+				LAUNCH_EXECUTOR);
 	}
 
 	private LaunchOutcome launchInternal(
-		LauncherConfig config,
-		String resolvedAssetIndexId,
-		Consumer<String> statusCallback,
-		Consumer<String> onEarlyCrash
-	) {
+			LauncherConfig config,
+			String resolvedAssetIndexId,
+			Consumer<String> statusCallback,
+			Consumer<String> onEarlyCrash) {
 		Path instanceDir = Paths.get(config.getInstanceDirectory()).toAbsolutePath().normalize();
 		Path baseDir = instanceDir.getParent() != null ? instanceDir.getParent() : instanceDir;
 		Path versionsDir = instanceDir.resolve("versions");
@@ -106,42 +104,108 @@ public final class MinecraftLaunchService {
 			Files.createDirectories(assetsDir);
 			Files.createDirectories(logsDir);
 		} catch (IOException ex) {
-			return new LaunchOutcome(false, "Error creando carpetas de instancia: " + ex.getMessage(), null);
+			return new LaunchOutcome(false, "Error creando carpetas de instancia: " + ex.getMessage(), null, null);
 		}
 
-		reportStatus(statusCallback, "Resolviendo classpath Fabric 1.21.4...");
+		reportStatus(statusCallback, "Validando entorno Java 21 y classpath Fabric 1.21.4...");
+
+		Path javaExecutable = resolveValidJava21Executable(instanceDir);
+		if (javaExecutable == null) {
+			String err = "No se encontro una instalacion valida de Java 21 (portable ni del sistema).";
+			writeLaunchLogError(logsDir.resolve("launcher-game.log"), err);
+			reportStatus(statusCallback, err);
+			return new LaunchOutcome(false, err, null, null);
+		}
 
 		Path activeVersionJson = findActiveVersionJson(versionsDir);
-		Path nativesDir = resolveNativesDir(versionsDir, activeVersionJson, instanceDir);
-		ensureNativesExtracted(librariesDir, nativesDir);
-
 		VersionResolution resolution = new VersionResolution();
 		if (activeVersionJson != null) {
 			parseVersionJsonRecursive(activeVersionJson, versionsDir, librariesDir, resolution, new HashSet<>());
 		}
 
-		String effectiveAssetIndex = resolveEffectiveAssetIndex(resolution.assetIndexId, resolvedAssetIndexId, assetsDir);
-		List<String> command = buildLaunchCommand(config, instanceDir, nativesDir, assetsDir, versionsDir, activeVersionJson, resolution, effectiveAssetIndex);
+		Path vanillaJar = versionsDir.resolve(MINECRAFT_VERSION).resolve(MINECRAFT_VERSION + ".jar");
+		List<Path> corruptToDelete = deleteCorruptLibraries(resolution);
+		List<Path> missingLibraries = findMissingRequiredLibraries(resolution);
+		List<Path> classpathEntries = collectClasspathEntries(versionsDir, activeVersionJson, resolution);
+
+		// Red de seguridad: si falta 1.21.4.jar, Fabric o alguna libreria requerida
+		// esta ausente/corrupta, re-descargar
+		if (activeVersionJson == null
+				|| !isValidJarFile(vanillaJar)
+				|| !corruptToDelete.isEmpty()
+				|| !missingLibraries.isEmpty()
+				|| resolution.libraryJars.isEmpty()
+				|| !hasFabricLoaderAndKnot(classpathEntries)) {
+			if (!isValidJarFile(vanillaJar) && Files.isRegularFile(vanillaJar)) {
+				try {
+					Files.deleteIfExists(vanillaJar);
+				} catch (IOException ignored) {
+				}
+			}
+			reportStatus(statusCallback, "Descargando librerias faltantes de Minecraft 1.21.4 + Fabric...");
+			try {
+				new MojangLibrariesService().syncLibraries(instanceDir,
+						(pct, msg) -> reportStatus(statusCallback, msg));
+			} catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+				return new LaunchOutcome(false, "Descarga de librerias interrumpida.", null, null);
+			} catch (Exception ex) {
+				String err = "Error descargando librerias 1.21.4 + Fabric: " + ex.getMessage();
+				writeLaunchLogError(logsDir.resolve("launcher-game.log"), err);
+				reportStatus(statusCallback, err);
+				return new LaunchOutcome(false, err, null, null);
+			}
+
+			activeVersionJson = findActiveVersionJson(versionsDir);
+			resolution = new VersionResolution();
+			if (activeVersionJson != null) {
+				parseVersionJsonRecursive(activeVersionJson, versionsDir, librariesDir, resolution, new HashSet<>());
+			}
+			deleteCorruptLibraries(resolution);
+			missingLibraries = findMissingRequiredLibraries(resolution);
+			classpathEntries = collectClasspathEntries(versionsDir, activeVersionJson, resolution);
+		}
+
+		Path nativesDir = resolveNativesDir(versionsDir, activeVersionJson, instanceDir);
+		ensureNativesExtracted(librariesDir, nativesDir);
+
+		String effectiveAssetIndex = resolveEffectiveAssetIndex(resolution.assetIndexId, resolvedAssetIndexId,
+				assetsDir);
+		String classpath = classpathEntries.stream()
+				.map(p -> p.toAbsolutePath().normalize().toString())
+				.collect(Collectors.joining(File.pathSeparator));
+		List<String> command = buildLaunchCommand(
+				javaExecutable.toAbsolutePath().toString(),
+				config,
+				instanceDir,
+				nativesDir,
+				assetsDir,
+				classpath,
+				resolution,
+				effectiveAssetIndex);
 
 		Path scriptPath = logsDir.resolve("last_launch_command.txt");
 		writeLaunchPreview(scriptPath, command);
 
-		boolean hasExecutableGame = activeVersionJson != null && !resolution.libraryJars.isEmpty();
-		if (!hasExecutableGame) {
-			String readyMsg = "Listo (faltan archivos Fabric 1.21.4 en instancia)";
-			reportStatus(statusCallback, readyMsg);
-			return new LaunchOutcome(false, readyMsg, scriptPath);
+		String validationError = validateLaunchClasspath(activeVersionJson, vanillaJar, classpath, classpathEntries,
+				missingLibraries);
+		if (validationError != null) {
+			writeLaunchLogError(logsDir.resolve("launcher-game.log"), validationError);
+			reportStatus(statusCallback, validationError);
+			return new LaunchOutcome(false, validationError, scriptPath, null);
 		}
 
 		try {
 			ensureOfficialServerInServersDat(instanceDir, config.getServerAddress());
 			reportStatus(statusCallback, "Iniciando Minecraft 1.21.4 (Fabric)...");
-			Path logFile = baseDir.resolve("minecraft_log.txt");
+			Path logFile = logsDir.resolve("launcher-game.log");
+			writeLaunchLogHeader(logFile, javaExecutable, config.getRamMb(), classpathEntries.size());
+
 			ProcessBuilder pb = new ProcessBuilder(command);
 			pb.directory(instanceDir.toFile());
-			pb.environment().put("JAVA_TOOL_OPTIONS", "-Dorg.lwjgl.librarypath=" + nativesDir.toAbsolutePath());
+			sanitizeJavaEnvironment(pb.environment());
 			pb.redirectErrorStream(true);
-			pb.redirectOutput(logFile.toFile());
+			pb.redirectOutput(ProcessBuilder.Redirect.appendTo(logFile.toFile()));
 			Process process = pb.start();
 
 			if (onEarlyCrash != null) {
@@ -150,28 +214,29 @@ public final class MinecraftLaunchService {
 
 			String launchedMsg = "Minecraft 1.21.4 iniciado para " + config.getUsername();
 			reportStatus(statusCallback, launchedMsg);
-			return new LaunchOutcome(true, launchedMsg, scriptPath);
+			return new LaunchOutcome(true, launchedMsg, scriptPath, process);
 		} catch (IOException ex) {
 			String errMsg = "No se pudo lanzar Minecraft: " + ex.getMessage();
+			writeLaunchLogError(logsDir.resolve("launcher-game.log"), errMsg);
 			reportStatus(statusCallback, errMsg);
-			return new LaunchOutcome(false, errMsg, scriptPath);
+			return new LaunchOutcome(false, errMsg, scriptPath, null);
 		}
 	}
 
 	private List<String> buildLaunchCommand(
-		LauncherConfig config,
-		Path instanceDir,
-		Path nativesDir,
-		Path assetsDir,
-		Path versionsDir,
-		Path activeVersionJson,
-		VersionResolution resolution,
-		String assetIndexId
-	) {
+			String javaExecutable,
+			LauncherConfig config,
+			Path instanceDir,
+			Path nativesDir,
+			Path assetsDir,
+			String classpath,
+			VersionResolution resolution,
+			String assetIndexId) {
 		List<String> cmd = new ArrayList<>();
-		cmd.add(resolveJavaExecutable(instanceDir));
+		cmd.add(javaExecutable);
 
-		// Memoria RAM y argumentos JVM internos de alto rendimiento (-Xms512M evita fallo de pagefile en Windows)
+		// Memoria RAM y argumentos JVM internos de alto rendimiento (-Xms512M evita
+		// fallo de pagefile en Windows)
 		int ramMb = config.getRamMb();
 		if (ramMb % 1024 == 0) {
 			int ramGb = ramMb / 1024;
@@ -182,30 +247,33 @@ public final class MinecraftLaunchService {
 		cmd.add("-Xms512M");
 		cmd.add("-Xss4M");
 
-		Arrays.stream(OPTIMAL_JVM_ARGS.split("\\s+"))
-			.filter(arg -> !arg.isBlank())
-			.forEach(cmd::add);
+		if (config.isOptimizeJvm()) {
+			Arrays.stream(OPTIMAL_JVM_ARGS.split("\\s+"))
+					.filter(arg -> !arg.isBlank())
+					.forEach(cmd::add);
+		}
 
 		cmd.add("-DFabricMcEmu=net.minecraft.client.main.Main");
 		cmd.add("-Djava.library.path=" + nativesDir.toAbsolutePath());
+		cmd.add("-Dorg.lwjgl.librarypath=" + nativesDir.toAbsolutePath());
 		cmd.add("-Dminecraft.launcher.brand=DixeoLauncher");
-		cmd.add("-Dminecraft.launcher.version=1.0.0");
+		cmd.add("-Dminecraft.launcher.version=1.0.3");
 
 		// Classpath construido desde JSON de Fabric + 1.21.4
 		cmd.add("-cp");
-		cmd.add(buildClasspath(versionsDir, activeVersionJson, resolution));
+		cmd.add(classpath);
 
 		String mainClass = resolution.mainClass != null && !resolution.mainClass.isBlank()
-			? resolution.mainClass
-			: FABRIC_MAIN_CLASS;
+				? resolution.mainClass
+				: FABRIC_MAIN_CLASS;
 		cmd.add(mainClass);
 
 		String username = config.getUsername() != null && !config.getUsername().isBlank()
-			? config.getUsername().trim()
-			: "Jugador";
+				? config.getUsername().trim()
+				: "Jugador";
 		String offlineUuid = UUID.nameUUIDFromBytes(("OfflinePlayer:" + username).getBytes(StandardCharsets.UTF_8))
-			.toString()
-			.replace("-", "");
+				.toString()
+				.replace("-", "");
 
 		cmd.add("--username");
 		cmd.add(username);
@@ -229,6 +297,9 @@ public final class MinecraftLaunchService {
 		cmd.add(String.valueOf(config.getResolutionWidth()));
 		cmd.add("--height");
 		cmd.add(String.valueOf(config.getResolutionHeight()));
+		if (config.isFullscreen()) {
+			cmd.add("--fullscreen");
+		}
 
 		if (!EVENT_SERVER_ADDRESS.isBlank()) {
 			cmd.add("--quickPlayMultiplayer");
@@ -239,12 +310,11 @@ public final class MinecraftLaunchService {
 	}
 
 	private void parseVersionJsonRecursive(
-		Path jsonFile,
-		Path versionsDir,
-		Path librariesDir,
-		VersionResolution resolution,
-		Set<String> visited
-	) {
+			Path jsonFile,
+			Path versionsDir,
+			Path librariesDir,
+			VersionResolution resolution,
+			Set<String> visited) {
 		if (jsonFile == null || !Files.isRegularFile(jsonFile)) {
 			return;
 		}
@@ -290,10 +360,13 @@ public final class MinecraftLaunchService {
 						continue;
 					}
 					String coords = libObj.get("name").getAsString();
-					Path jarPath = resolveMavenJarPath(librariesDir, coords);
-					if (jarPath != null && Files.isRegularFile(jarPath)) {
+					Path jarPath = resolveLibraryJarPath(librariesDir, libObj, coords);
+					if (jarPath != null) {
 						String dedupKey = extractArtifactKey(coords);
-						resolution.libraryJars.put(dedupKey, jarPath);
+						resolution.requiredLibraries.put(dedupKey, jarPath);
+						if (isNonEmptyFile(jarPath)) {
+							resolution.libraryJars.put(dedupKey, jarPath);
+						}
 					}
 				}
 			}
@@ -302,6 +375,10 @@ public final class MinecraftLaunchService {
 	}
 
 	private boolean isLibraryAllowedOnWindows(JsonObject libObj) {
+		String coords = libObj.has("name") ? libObj.get("name").getAsString().toLowerCase(Locale.ROOT) : "";
+		if (coords.endsWith(":natives-windows-arm64") || coords.endsWith(":natives-windows-x86")) {
+			return false;
+		}
 		if (!libObj.has("rules") || !libObj.get("rules").isJsonArray()) {
 			return true;
 		}
@@ -315,14 +392,36 @@ public final class MinecraftLaunchService {
 			boolean matchesOs = true;
 			if (rule.has("os") && rule.get("os").isJsonObject()) {
 				JsonObject os = rule.getAsJsonObject("os");
-				String osName = os.has("name") ? os.get("name").getAsString() : "";
-				matchesOs = "windows".equalsIgnoreCase(osName);
+				if (os.has("name")) {
+					matchesOs = "windows".equalsIgnoreCase(os.get("name").getAsString());
+				}
+				if (matchesOs && os.has("arch")) {
+					String arch = os.get("arch").getAsString().toLowerCase(Locale.ROOT);
+					matchesOs = arch.equals("x64") || arch.equals("x86_64") || arch.equals("amd64");
+				}
 			}
 			if (matchesOs) {
 				allowed = "allow".equalsIgnoreCase(action);
 			}
 		}
 		return allowed;
+	}
+
+	private Path resolveLibraryJarPath(Path librariesDir, JsonObject libObj, String coords) {
+		if (libObj.has("downloads") && libObj.get("downloads").isJsonObject()) {
+			JsonObject downloads = libObj.getAsJsonObject("downloads");
+			if (downloads.has("artifact") && downloads.get("artifact").isJsonObject()) {
+				JsonObject artifact = downloads.getAsJsonObject("artifact");
+				if (artifact.has("path") && !artifact.get("path").getAsString().isBlank()) {
+					String relPath = artifact.get("path").getAsString().replace('\\', '/');
+					Path resolved = librariesDir.resolve(relPath).normalize();
+					if (resolved.startsWith(librariesDir)) {
+						return resolved;
+					}
+				}
+			}
+		}
+		return resolveMavenJarPath(librariesDir, coords);
 	}
 
 	private Path resolveMavenJarPath(Path librariesDir, String coords) {
@@ -351,8 +450,8 @@ public final class MinecraftLaunchService {
 		}
 
 		String jarName = classifier.isEmpty()
-			? artifact + "-" + version + "." + ext
-			: artifact + "-" + version + "-" + classifier + "." + ext;
+				? artifact + "-" + version + "." + ext
+				: artifact + "-" + version + "-" + classifier + "." + ext;
 		return librariesDir.resolve(groupPath).resolve(artifact).resolve(version).resolve(jarName);
 	}
 
@@ -388,7 +487,8 @@ public final class MinecraftLaunchService {
 			}
 		} catch (IOException ignored) {
 		}
-		return null;
+		Path vanillaFallback = versionsDir.resolve(MINECRAFT_VERSION).resolve(MINECRAFT_VERSION + ".json");
+		return Files.isRegularFile(vanillaFallback) ? vanillaFallback : null;
 	}
 
 	private Path resolveNativesDir(Path versionsDir, Path activeVersionJson, Path instanceDir) {
@@ -408,26 +508,181 @@ public final class MinecraftLaunchService {
 		return fallback;
 	}
 
-	private String buildClasspath(Path versionsDir, Path activeVersionJson, VersionResolution resolution) {
-		List<String> cpEntries = new ArrayList<>();
+	private List<Path> collectClasspathEntries(Path versionsDir, Path activeVersionJson, VersionResolution resolution) {
+		Map<String, Path> orderedUnique = new LinkedHashMap<>();
 		if (activeVersionJson != null && activeVersionJson.getParent() != null) {
 			String folderName = activeVersionJson.getParent().getFileName().toString();
 			Path activeJar = activeVersionJson.getParent().resolve(folderName + ".jar");
-			if (Files.isRegularFile(activeJar)) {
-				cpEntries.add(activeJar.toAbsolutePath().toString());
+			if (isNonEmptyFile(activeJar)) {
+				Path norm = activeJar.toAbsolutePath().normalize();
+				orderedUnique.putIfAbsent(norm.toString(), norm);
 			}
 		}
 		Path vanillaJar = versionsDir.resolve(MINECRAFT_VERSION).resolve(MINECRAFT_VERSION + ".jar");
-		if (Files.isRegularFile(vanillaJar)) {
-			String vanillaPath = vanillaJar.toAbsolutePath().toString();
-			if (!cpEntries.contains(vanillaPath)) {
-				cpEntries.add(vanillaPath);
-			}
+		if (isNonEmptyFile(vanillaJar)) {
+			Path norm = vanillaJar.toAbsolutePath().normalize();
+			orderedUnique.putIfAbsent(norm.toString(), norm);
 		}
 		for (Path libJar : resolution.libraryJars.values()) {
-			cpEntries.add(libJar.toAbsolutePath().toString());
+			if (isNonEmptyFile(libJar)) {
+				Path norm = libJar.toAbsolutePath().normalize();
+				orderedUnique.putIfAbsent(norm.toString(), norm);
+			}
 		}
-		return String.join(File.pathSeparator, cpEntries);
+		return new ArrayList<>(orderedUnique.values());
+	}
+
+	private String validateLaunchClasspath(
+			Path activeVersionJson,
+			Path vanillaJar,
+			String classpath,
+			List<Path> classpathEntries,
+			List<Path> missingLibraries) {
+		if (activeVersionJson == null || !Files.isRegularFile(activeVersionJson)) {
+			return "Falta el JSON de perfil Fabric para Minecraft " + MINECRAFT_VERSION + " en versions/.";
+		}
+		if (missingLibraries != null && !missingLibraries.isEmpty()) {
+			String sample = missingLibraries.stream()
+					.limit(3)
+					.map(p -> p.getFileName().toString())
+					.collect(Collectors.joining(", "));
+			return "Faltan " + missingLibraries.size() + " librerias requeridas (" + sample
+					+ "). Revisa tu conexion a internet.";
+		}
+		if (classpath == null || classpath.isBlank() || classpathEntries.isEmpty()) {
+			return "El classpath (-cp) de Minecraft esta vacio. Revisa la conexion para descargar las librerias.";
+		}
+		Path normalizedVanilla = vanillaJar.toAbsolutePath().normalize();
+		if (!isValidJarFile(normalizedVanilla) || !classpathEntries.contains(normalizedVanilla)) {
+			return "Falta o esta corrupto el archivo principal versions/" + MINECRAFT_VERSION + "/" + MINECRAFT_VERSION
+					+ ".jar.";
+		}
+		boolean hasFabricLoader = classpathEntries.stream()
+				.anyMatch(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).contains("fabric-loader"));
+		if (!hasFabricLoader) {
+			return "Falta la libreria fabric-loader en el classpath (libraries/net/fabricmc/fabric-loader).";
+		}
+		if (!containsKnotClientClass(classpathEntries)) {
+			return "No se encontro net.fabricmc.loader.impl.launch.knot.KnotClient dentro del classpath.";
+		}
+		return null;
+	}
+
+	private List<Path> deleteCorruptLibraries(VersionResolution resolution) {
+		List<Path> corrupt = new ArrayList<>();
+		for (Path lib : resolution.requiredLibraries.values()) {
+			if (Files.isRegularFile(lib) && !isValidJarFile(lib)) {
+				corrupt.add(lib);
+				try {
+					Files.deleteIfExists(lib);
+				} catch (IOException ignored) {
+				}
+			}
+		}
+		return corrupt;
+	}
+
+	private List<Path> findMissingRequiredLibraries(VersionResolution resolution) {
+		List<Path> missing = new ArrayList<>();
+		for (Path lib : resolution.requiredLibraries.values()) {
+			if (!isValidJarFile(lib)) {
+				missing.add(lib);
+			}
+		}
+		return missing;
+	}
+
+	private static boolean isValidJarFile(Path path) {
+		if (!isNonEmptyFile(path)) {
+			return false;
+		}
+		if (!path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar")) {
+			return true;
+		}
+		try (ZipFile zip = new ZipFile(path.toFile())) {
+			return zip.size() > 0;
+		} catch (Exception ex) {
+			return false;
+		}
+	}
+
+	private void sanitizeJavaEnvironment(Map<String, String> env) {
+		List<String> keysToRemove = env.keySet().stream()
+				.filter(k -> {
+					String upper = k.toUpperCase(Locale.ROOT);
+					return upper.equals("JAVA_TOOL_OPTIONS")
+							|| upper.equals("_JAVA_OPTIONS")
+							|| upper.equals("JAVA_OPTIONS")
+							|| upper.equals("JDK_JAVA_OPTIONS")
+							|| upper.equals("CLASSPATH");
+				})
+				.toList();
+		for (String key : keysToRemove) {
+			env.remove(key);
+		}
+	}
+
+	private void writeLaunchLogHeader(Path logFile, Path javaExecutable, int ramMb, int cpCount) {
+		try {
+			if (logFile.getParent() != null) {
+				Files.createDirectories(logFile.getParent());
+			}
+			StringBuilder sb = new StringBuilder();
+			sb.append("====================================================================")
+					.append(System.lineSeparator());
+			sb.append("DixeoLauncher Launch - ")
+					.append(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))
+					.append(System.lineSeparator());
+			sb.append("Java 21: ").append(javaExecutable.toAbsolutePath()).append(System.lineSeparator());
+			sb.append("RAM Asignada: ").append(ramMb).append(" MB | Jars en Classpath: ").append(cpCount)
+					.append(System.lineSeparator());
+			sb.append("====================================================================")
+					.append(System.lineSeparator());
+			Files.writeString(logFile, sb.toString(), StandardCharsets.UTF_8);
+		} catch (IOException ignored) {
+		}
+	}
+
+	private boolean hasFabricLoaderAndKnot(List<Path> classpathEntries) {
+		boolean hasLoader = classpathEntries.stream()
+				.anyMatch(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).contains("fabric-loader"));
+		return hasLoader && containsKnotClientClass(classpathEntries);
+	}
+
+	private boolean containsKnotClientClass(List<Path> classpathEntries) {
+		String knotEntry = FABRIC_MAIN_CLASS.replace('.', '/') + ".class";
+		for (Path jarPath : classpathEntries) {
+			String name = jarPath.getFileName().toString().toLowerCase(Locale.ROOT);
+			if (!name.contains("fabric-loader") || !name.endsWith(".jar")) {
+				continue;
+			}
+			try (ZipFile zip = new ZipFile(jarPath.toFile())) {
+				if (zip.getEntry(knotEntry) != null) {
+					return true;
+				}
+			} catch (IOException ignored) {
+			}
+		}
+		return false;
+	}
+
+	private static boolean isNonEmptyFile(Path path) {
+		try {
+			return path != null && Files.isRegularFile(path) && Files.size(path) > 0L;
+		} catch (IOException ex) {
+			return false;
+		}
+	}
+
+	private static void writeLaunchLogError(Path logFile, String message) {
+		try {
+			if (logFile.getParent() != null) {
+				Files.createDirectories(logFile.getParent());
+			}
+			Files.writeString(logFile, "[DixeoLauncher ERROR] " + message + System.lineSeparator(),
+					StandardCharsets.UTF_8);
+		} catch (IOException ignored) {
+		}
 	}
 
 	private String resolveEffectiveAssetIndex(String fromVersionJson, String fromSync, Path assetsDir) {
@@ -446,26 +701,15 @@ public final class MinecraftLaunchService {
 		return "17";
 	}
 
-	private String resolveJavaExecutable(Path instanceDir) {
-		Path portableJavaw = instanceDir.resolve("runtime").resolve("bin").resolve("javaw.exe");
-		if (Files.isRegularFile(portableJavaw)) {
-			return portableJavaw.toAbsolutePath().toString();
-		}
-
-		String javaHome = System.getProperty("java.home");
-		Path binDir = Paths.get(javaHome, "bin");
-		Path winExe = binDir.resolve("javaw.exe");
-		if (Files.isRegularFile(winExe)) {
-			return winExe.toString();
-		}
-		return binDir.resolve("java").toString();
+	private Path resolveValidJava21Executable(Path instanceDir) {
+		return new JavaRuntimeService().resolveAnyValidJava21(instanceDir);
 	}
 
 	private void writeLaunchPreview(Path scriptPath, List<String> command) {
 		try {
 			String formatted = command.stream()
-				.map(arg -> arg.contains(" ") ? "\"" + arg + "\"" : arg)
-				.collect(Collectors.joining(" "));
+					.map(arg -> arg.contains(" ") ? "\"" + arg + "\"" : arg)
+					.collect(Collectors.joining(" "));
 			Files.writeString(scriptPath, formatted + System.lineSeparator(), StandardCharsets.UTF_8);
 		} catch (IOException ignored) {
 		}
@@ -481,12 +725,12 @@ public final class MinecraftLaunchService {
 			List<Path> nativeJars;
 			try (Stream<Path> walk = Files.walk(librariesDir)) {
 				nativeJars = walk
-					.filter(Files::isRegularFile)
-					.filter(p -> {
-						String name = p.getFileName().toString().toLowerCase(Locale.ROOT);
-						return name.endsWith("-natives-windows.jar");
-					})
-					.toList();
+						.filter(Files::isRegularFile)
+						.filter(p -> {
+							String name = p.getFileName().toString().toLowerCase(Locale.ROOT);
+							return name.endsWith("-natives-windows.jar");
+						})
+						.toList();
 			}
 
 			for (Path jar : nativeJars) {
@@ -510,10 +754,14 @@ public final class MinecraftLaunchService {
 	private void monitorEarlyCrash(Process process, Path logFile, Consumer<String> onEarlyCrash) {
 		Thread watcher = new Thread(() -> {
 			try {
-				boolean exited = process.waitFor(5, TimeUnit.SECONDS);
+				boolean exited = process.waitFor(7, TimeUnit.SECONDS);
 				if (exited && process.exitValue() != 0) {
-					String tail = readLogTail(logFile, 20);
-					Platform.runLater(() -> onEarlyCrash.accept(tail));
+					String tail = readLogTail(logFile, 24);
+					String diagnosis = DiagnosticService.analyzeCrashReason(tail);
+					String cleanMsg = (diagnosis != null && !diagnosis.isBlank())
+							? diagnosis
+							: "Minecraft se cerró inesperadamente al iniciar. Intenta verificar los archivos del modpack desde Configuración.";
+					Platform.runLater(() -> onEarlyCrash.accept(cleanMsg));
 				}
 			} catch (InterruptedException ex) {
 				Thread.currentThread().interrupt();
@@ -525,14 +773,14 @@ public final class MinecraftLaunchService {
 
 	private String readLogTail(Path logFile, int maxLines) {
 		if (!Files.isRegularFile(logFile)) {
-			return "No se encontro minecraft_log.txt.";
+			return "No se encontro launcher-game.log.";
 		}
 		try {
 			List<String> lines = Files.readAllLines(logFile, StandardCharsets.ISO_8859_1);
 			int fromIndex = Math.max(0, lines.size() - maxLines);
 			return String.join(System.lineSeparator(), lines.subList(fromIndex, lines.size()));
 		} catch (IOException ex) {
-			return "No se pudo leer minecraft_log.txt: " + ex.getMessage();
+			return "No se pudo leer launcher-game.log: " + ex.getMessage();
 		}
 	}
 
@@ -588,5 +836,6 @@ public final class MinecraftLaunchService {
 		String mainClass;
 		String assetIndexId;
 		final Map<String, Path> libraryJars = new LinkedHashMap<>();
+		final Map<String, Path> requiredLibraries = new LinkedHashMap<>();
 	}
 }

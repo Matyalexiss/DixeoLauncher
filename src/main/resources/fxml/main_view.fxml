@@ -6,6 +6,7 @@
 <?import javafx.scene.control.ProgressBar?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.control.Tooltip?>
+<?import javafx.scene.image.Image?>
 <?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.HBox?>
@@ -13,7 +14,8 @@
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
 
-<StackPane xmlns="http://javafx.com/javafx/21"
+<StackPane fx:id="rootPane"
+           xmlns="http://javafx.com/javafx/21"
            xmlns:fx="http://javafx.com/fxml/1"
            fx:controller="com.shadow.dixeolauncher.ui.controller.MainController"
            styleClass="transparent-root">
@@ -21,29 +23,38 @@
     <StackPane styleClass="window-shell">
         <BorderPane styleClass="window-layout">
 
-            <!-- Barra Superior (36px) con arrastre -->
+            <!-- Barra Superior Limpia (42px) -->
             <top>
-                <HBox fx:id="topBar" styleClass="top-bar" alignment="CENTER_LEFT" spacing="10" prefHeight="36" minHeight="36" maxHeight="36">
+                <HBox fx:id="topBar" styleClass="top-bar" alignment="CENTER_LEFT" spacing="10" prefHeight="42" minHeight="42" maxHeight="42">
                     <padding>
-                        <Insets top="0" right="10" bottom="0" left="14"/>
+                        <Insets top="0" right="12" bottom="0" left="14"/>
                     </padding>
 
-                    <HBox alignment="CENTER_LEFT" spacing="8">
-                        <Region styleClass="brand-diamond"/>
+                    <HBox alignment="CENTER_LEFT" spacing="9">
+                        <ImageView fx:id="brandLogoView" fitWidth="20" fitHeight="20" preserveRatio="true" smooth="true"/>
                         <Label text="DIXEO LAUNCHER" styleClass="top-title-primary"/>
+                        <Label fx:id="versionBadgeLabel" text="v1.0.3 · 1.21.4" styleClass="version-pill"/>
+                        <Button fx:id="serverStatusButton"
+                                text="● SERVIDOR · Verificando..."
+                                onAction="#onRefreshServerStatus"
+                                styleClass="server-status-badge">
+                            <tooltip>
+                                <Tooltip text="Estado en vivo del servidor del evento (clic para actualizar)"/>
+                            </tooltip>
+                        </Button>
                     </HBox>
 
                     <Region HBox.hgrow="ALWAYS"/>
 
-                    <HBox alignment="CENTER_RIGHT" spacing="4">
+                    <HBox alignment="CENTER_RIGHT" spacing="6">
                         <Button fx:id="discordButton" text="DISCORD" onAction="#onDiscordClick" styleClass="top-discord-btn">
                             <tooltip>
-                                <Tooltip text="Abrir Discord del evento"/>
+                                <Tooltip text="Unirse al Discord oficial del evento"/>
                             </tooltip>
                         </Button>
                         <Button fx:id="settingsTopButton" text="⚙" onAction="#onSettingsClick" styleClass="top-icon-btn">
                             <tooltip>
-                                <Tooltip text="Configuracion"/>
+                                <Tooltip text="Configuración"/>
                             </tooltip>
                         </Button>
                         <Button fx:id="minimizeButton" text="—" onAction="#onMinimizeClick" styleClass="top-icon-btn">
@@ -53,88 +64,120 @@
                         </Button>
                         <Button fx:id="closeButton" text="✕" onAction="#onCloseClick" styleClass="top-close-btn">
                             <tooltip>
-                                <Tooltip text="Cerrar launcher"/>
+                                <Tooltip text="Cerrar lanzador"/>
                             </tooltip>
                         </Button>
                     </HBox>
                 </HBox>
             </top>
 
-            <!-- Zona Central 100% despejada para el fondo + titulo en esquina inferior derecha -->
+            <!-- Zona Central Hero -->
             <center>
                 <StackPane styleClass="hero-canvas">
-                    <Region styleClass="hero-gradient-overlay"/>
+                    <Region styleClass="hero-gradient-overlay" mouseTransparent="true"/>
+                    <Region styleClass="hero-ambient-glow" mouseTransparent="true"/>
 
+                    <!-- Panel Editorial Inferior Izquierdo -->
+                    <VBox fx:id="heroInfoBox"
+                          StackPane.alignment="BOTTOM_LEFT"
+                          alignment="BOTTOM_LEFT"
+                          pickOnBounds="false"
+                          maxWidth="420"
+                          maxHeight="130"
+                          spacing="10">
+                        <StackPane.margin>
+                            <Insets top="0" right="0" bottom="24" left="28"/>
+                        </StackPane.margin>
+
+                        <Label text="Sincronización automática de mods, optimización de memoria y acceso directo al servidor."
+                               wrapText="true"
+                               styleClass="hero-description"/>
+                    </VBox>
+
+                    <!-- Identidad Visual Inferior Derecha -->
                     <VBox fx:id="brandCornerBox"
                           StackPane.alignment="BOTTOM_RIGHT"
                           alignment="BOTTOM_RIGHT"
                           pickOnBounds="false"
-                          maxWidth="460"
-                          maxHeight="140"
-                          spacing="-6">
+                          maxWidth="470"
+                          maxHeight="200">
                         <StackPane.margin>
-                            <Insets top="0" right="30" bottom="22" left="0"/>
+                            <Insets top="0" right="28" bottom="0" left="0"/>
                         </StackPane.margin>
 
-                        <Label text="LAS ESCONDIDAS" styleClass="hero-title-main"/>
-                        <Label text="SIMBÓLICAS" styleClass="hero-title-accent"/>
+                        <ImageView fitWidth="340"
+                                   fitHeight="192"
+                                   preserveRatio="true"
+                                   smooth="true"
+                                   translateY="26"
+                                   pickOnBounds="false">
+                            <image>
+                                <Image url="@../assets/logo_escondidas.png"/>
+                            </image>
+                        </ImageView>
                     </VBox>
                 </StackPane>
             </center>
 
-            <!-- Barra Inferior (88px, fondo Obsidiana #0E111A) -->
+            <!-- Barra Inferior de Acción (92px) -->
             <bottom>
-                <HBox styleClass="bottom-bar" alignment="CENTER_LEFT" spacing="16" prefHeight="88" minHeight="88" maxHeight="88">
+                <HBox styleClass="bottom-bar" alignment="CENTER_LEFT" spacing="16" prefHeight="92" minHeight="92" maxHeight="92">
                     <padding>
                         <Insets top="12" right="22" bottom="12" left="22"/>
                     </padding>
 
-                    <!-- Izquierda: Avatar de skin en tiempo real + campo de nombre -->
-                    <HBox alignment="CENTER_LEFT" spacing="10">
+                    <!-- Perfil de Jugador -->
+                    <HBox alignment="CENTER_LEFT" spacing="11">
                         <StackPane fx:id="avatarContainer"
                                    styleClass="avatar-frame"
-                                   prefWidth="42" prefHeight="42"
-                                   minWidth="42" minHeight="42"
-                                   maxWidth="42" maxHeight="42">
+                                   prefWidth="46" prefHeight="46"
+                                   minWidth="46" minHeight="46"
+                                   maxWidth="46" maxHeight="46">
                             <ImageView fx:id="avatarImageView"
-                                       fitWidth="32"
-                                       fitHeight="32"
+                                       fitWidth="34"
+                                       fitHeight="34"
                                        preserveRatio="true"
                                        smooth="false"/>
                         </StackPane>
-                        <TextField fx:id="usernameField"
-                                   promptText="Ingrese su nombre"
-                                   styleClass="username-input"
-                                   prefWidth="230"
-                                   prefHeight="42"
-                                   minHeight="42"
-                                   maxHeight="42"/>
+                        <VBox alignment="CENTER_LEFT" spacing="3">
+                            <TextField fx:id="usernameField"
+                                       promptText="Tu nombre de jugador"
+                                       styleClass="username-input"
+                                       prefWidth="226"
+                                       prefHeight="36"
+                                       minHeight="36"
+                                       maxHeight="36"/>
+                            <Label fx:id="accountHintLabel" text="Perfil de evento · Acceso rápido" styleClass="account-sub-label"/>
+                        </VBox>
                     </HBox>
 
-                    <!-- Centro: Progreso minimalista y texto de estado discreto (solo visible al descargar/arrancar/error) -->
-                    <VBox fx:id="statusContainer" alignment="CENTER" spacing="6" HBox.hgrow="ALWAYS" visible="false">
+                    <!-- Centro: Estado y Progreso -->
+                    <VBox fx:id="statusContainer" alignment="CENTER" spacing="5" HBox.hgrow="ALWAYS" visible="false">
                         <padding>
-                            <Insets top="0" right="8" bottom="0" left="8"/>
+                            <Insets top="0" right="10" bottom="0" left="10"/>
                         </padding>
-                        <Label fx:id="statusLabel" text="" alignment="CENTER" textAlignment="CENTER" styleClass="status-label"/>
+                        <HBox alignment="CENTER" spacing="8">
+                            <Label fx:id="statusLabel" text="" alignment="CENTER" textAlignment="CENTER" styleClass="status-label"/>
+                            <Label fx:id="progressDetailLabel" text="" styleClass="status-detail-pill"/>
+                        </HBox>
                         <ProgressBar fx:id="launchProgressBar" progress="0.0" maxWidth="Infinity" styleClass="slim-progress-bar"/>
                     </VBox>
 
-                    <!-- Derecha: CONFIGURAR a la izquierda del boton protagonista JUGAR -->
+                    <!-- Derecha: Botones de Acción -->
                     <HBox alignment="CENTER_RIGHT" spacing="12">
                         <Button fx:id="configureButton"
                                 text="CONFIGURAR"
                                 onAction="#onSettingsClick"
                                 styleClass="btn-configure"
-                                prefHeight="42"
-                                minHeight="42"
-                                maxHeight="42"
-                                prefWidth="132"/>
+                                prefHeight="44"
+                                minHeight="44"
+                                maxHeight="44"
+                                prefWidth="136"/>
                         <Button fx:id="playButton"
                                 text="JUGAR"
                                 onAction="#onPlayClick"
                                 styleClass="btn-play"
-                                prefWidth="226"
+                                prefWidth="220"
                                 prefHeight="46"
                                 minHeight="46"
                                 maxHeight="46"/>
@@ -144,7 +187,75 @@
 
         </BorderPane>
 
-        <!-- Capa Modal Superpuesta para Configuracion -->
+        <!-- Modal de Configuración -->
         <fx:include fx:id="settingsModal" source="settings_modal.fxml"/>
+
+        <!-- Modal de Instalación Automática de Java 21 -->
+        <StackPane fx:id="javaInstallBackdrop"
+                   visible="false"
+                   managed="false"
+                   styleClass="modal-backdrop">
+            <VBox fx:id="javaInstallCard"
+                  styleClass="modal-card"
+                  maxWidth="440"
+                  maxHeight="155"
+                  spacing="14">
+                <padding>
+                    <Insets top="22" right="26" bottom="22" left="26"/>
+                </padding>
+                <HBox alignment="CENTER_LEFT" spacing="10">
+                    <Region styleClass="card-bar-cyan"/>
+                    <VBox spacing="2">
+                        <Label text="PREPARANDO ENTORNO JAVA 21" styleClass="modal-title"/>
+                        <Label fx:id="javaInstallStatusLabel" text="Descargando componentes necesarios... 0%" styleClass="modal-subtitle"/>
+                    </VBox>
+                </HBox>
+                <ProgressBar fx:id="javaInstallProgressBar"
+                             progress="0.0"
+                             maxWidth="Infinity"
+                             prefHeight="12"
+                             styleClass="slim-progress-bar"/>
+            </VBox>
+        </StackPane>
+
+        <!-- Modal Elegante de Error In-App (sin herramientas de depuración) -->
+        <StackPane fx:id="crashBackdrop"
+                   visible="false"
+                   managed="false"
+                   onMouseClicked="#onCloseCrashModal"
+                   styleClass="modal-backdrop">
+            <VBox fx:id="crashCard"
+                  onMouseClicked="#onConsumeCrashEvent"
+                  styleClass="modal-card-error"
+                  maxWidth="460"
+                  maxHeight="240"
+                  spacing="14">
+                <padding>
+                    <Insets top="22" right="24" bottom="20" left="24"/>
+                </padding>
+                <HBox alignment="CENTER_LEFT" spacing="10">
+                    <Region styleClass="card-bar-crimson"/>
+                    <VBox spacing="2" HBox.hgrow="ALWAYS">
+                        <Label text="NO SE PUDO INICIAR MINECRAFT" styleClass="modal-title"/>
+                        <Label text="Se detectó una interrupción durante el arranque del juego" styleClass="modal-subtitle"/>
+                    </VBox>
+                    <Button text="✕" onAction="#onCloseCrashModal" styleClass="top-icon-btn"/>
+                </HBox>
+
+                <Region styleClass="modal-divider"/>
+
+                <VBox styleClass="settings-card" spacing="6">
+                    <Label fx:id="crashMessageLabel"
+                           text="Minecraft se cerró inesperadamente al iniciar."
+                           wrapText="true"
+                           styleClass="error-detail-text"/>
+                </VBox>
+
+                <HBox alignment="CENTER_RIGHT" spacing="10">
+                    <Button fx:id="crashConfigBtn" text="Abrir Configuración" onAction="#onOpenConfigFromCrash" styleClass="btn-configure"/>
+                    <Button fx:id="crashRetryBtn" text="Reintentar" onAction="#onRetryFromCrash" styleClass="btn-save"/>
+                </HBox>
+            </VBox>
+        </StackPane>
     </StackPane>
 </StackPane>

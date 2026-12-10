@@ -10,6 +10,7 @@
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
+<?import javafx.scene.shape.SVGPath?>
 
 <StackPane fx:id="modalBackdrop"
            xmlns="http://javafx.com/javafx/21"
@@ -21,19 +22,19 @@
     <VBox fx:id="modalCard"
           onMouseClicked="#onConsumeClick"
           styleClass="modal-card"
-          maxWidth="520"
-          maxHeight="470"
+          maxWidth="740"
+          maxHeight="505"
           spacing="14">
         <padding>
-            <Insets top="20" right="24" bottom="20" left="24"/>
+            <Insets top="20" right="24" bottom="18" left="24"/>
         </padding>
 
         <!-- Cabecera Modal -->
         <HBox alignment="CENTER_LEFT" spacing="10">
             <Region styleClass="card-bar-cyan"/>
             <VBox spacing="2">
-                <Label text="CONFIGURACION DEL LANZADOR" styleClass="modal-title"/>
-                <Label text="Ajusta memoria RAM, instancia aislada, resolucion y volumen" styleClass="modal-subtitle"/>
+                <Label text="CONFIGURACIÓN DEL LANZADOR" styleClass="modal-title"/>
+                <Label text="Personaliza el rendimiento, pantalla, almacenamiento y audio de tu experiencia" styleClass="modal-subtitle"/>
             </VBox>
             <Region HBox.hgrow="ALWAYS"/>
             <Button fx:id="closeModalTopBtn" text="✕" onAction="#onCancel" styleClass="top-icon-btn"/>
@@ -41,58 +42,188 @@
 
         <Region styleClass="modal-divider"/>
 
-        <!-- Memoria RAM -->
-        <VBox spacing="6">
-            <HBox alignment="CENTER_LEFT">
-                <Label text="MEMORIA RAM ASIGNADA" styleClass="form-label"/>
-                <Region HBox.hgrow="ALWAYS"/>
-                <Label fx:id="ramValueLabel" text="4.0 GB (4096 MB)" styleClass="ram-value-pill"/>
-            </HBox>
-            <Slider fx:id="ramSlider" styleClass="tactical-slider" showTickLabels="true" showTickMarks="true"/>
-        </VBox>
+        <!-- Cuerpo Modular con Sidebar Lateral + Contenido -->
+        <HBox spacing="16" VBox.vgrow="ALWAYS">
 
-        <!-- Ruta de instancia -->
-        <VBox spacing="5">
-            <Label text="DIRECTORIO DE INSTANCIA (.dixeolauncher)" styleClass="form-label"/>
-            <HBox spacing="8" alignment="CENTER_LEFT">
-                <TextField fx:id="instanceDirField" HBox.hgrow="ALWAYS" styleClass="modal-input"/>
-                <Button fx:id="browseBtn" text="Examinar..." onAction="#onBrowseInstanceDir" styleClass="btn-secondary-small"/>
-            </HBox>
-        </VBox>
+            <!-- Barra Lateral de Categorías -->
+            <VBox styleClass="settings-sidebar" prefWidth="172" minWidth="172" maxWidth="172" spacing="6">
+                <padding>
+                    <Insets top="8" right="8" bottom="8" left="8"/>
+                </padding>
 
-        <!-- Resolucion -->
-        <VBox spacing="5">
-            <Label text="RESOLUCION (ANCHO x ALTO)" styleClass="form-label"/>
-            <HBox spacing="10" alignment="CENTER_LEFT">
-                <TextField fx:id="resWidthField" prefWidth="110" promptText="1280" styleClass="modal-input"/>
-                <Label text="x" styleClass="form-label"/>
-                <TextField fx:id="resHeightField" prefWidth="110" promptText="720" styleClass="modal-input"/>
-            </HBox>
-        </VBox>
+                <Button fx:id="tabPerformanceBtn"
+                        text="Rendimiento"
+                        onAction="#onSelectPerformanceTab"
+                        maxWidth="Infinity"
+                        alignment="CENTER_LEFT"
+                        graphicTextGap="10"
+                        styleClass="settings-tab-btn">
+                    <graphic>
+                        <SVGPath content="M13 2L4 14h6l-1 8 9-12h-6l1-8z" styleClass="tab-icon"/>
+                    </graphic>
+                </Button>
 
-        <!-- Volumen de Interfaz (UI Audio) -->
-        <VBox spacing="6">
-            <HBox alignment="CENTER_LEFT">
-                <Label text="VOLUMEN DE INTERFAZ (UI AUDIO)" styleClass="form-label"/>
-                <Region HBox.hgrow="ALWAYS"/>
-                <Label fx:id="volumeValueLabel" text="80%" styleClass="ram-value-pill"/>
-            </HBox>
-            <Slider fx:id="volumeSlider" styleClass="tactical-slider" showTickLabels="true" showTickMarks="true"/>
-        </VBox>
+                <Button fx:id="tabDisplayBtn"
+                        text="Pantalla"
+                        onAction="#onSelectDisplayTab"
+                        maxWidth="Infinity"
+                        alignment="CENTER_LEFT"
+                        graphicTextGap="10"
+                        styleClass="settings-tab-btn">
+                    <graphic>
+                        <SVGPath content="M3 4h18v12H3V4zm5 15h8v-2H8v2z" styleClass="tab-icon"/>
+                    </graphic>
+                </Button>
 
-        <!-- Checkbox cerrar al lanzar -->
-        <CheckBox fx:id="closeOnLaunchCheck"
-                  text="Cerrar DixeoLauncher automáticamente al iniciar Minecraft"
-                  styleClass="tactical-checkbox"/>
+                <Button fx:id="tabGeneralBtn"
+                        text="General"
+                        onAction="#onSelectGeneralTab"
+                        maxWidth="Infinity"
+                        alignment="CENTER_LEFT"
+                        graphicTextGap="10"
+                        styleClass="settings-tab-btn">
+                    <graphic>
+                        <SVGPath content="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 4l-2.1 1.2.3 2.4-2.3.7-1.1 2.1-2.3-.5-1.5 1.9-1.5-1.9-2.3.5-1.1-2.1-2.3-.7.3-2.4L3 12l2.1-1.2-.3-2.4 2.3-.7L8.2 5.6l2.3.5L12 4.2l1.5 1.9 2.3-.5 1.1 2.1 2.3.7-.3 2.4L21 12z" styleClass="tab-icon"/>
+                    </graphic>
+                </Button>
 
-        <!-- Error de validacion -->
+                <Region VBox.vgrow="ALWAYS"/>
+            </VBox>
+
+            <!-- Paneles de Contenido -->
+            <StackPane HBox.hgrow="ALWAYS">
+
+                <!-- TAB 1: RENDIMIENTO -->
+                <VBox fx:id="performancePane" spacing="12">
+                    <VBox styleClass="settings-card" spacing="10">
+                        <HBox alignment="CENTER_LEFT" spacing="8">
+                            <VBox spacing="1">
+                                <Label text="MEMORIA RAM ASIGNADA" styleClass="form-label"/>
+                                <Label text="Controla cuánta memoria puede usar Minecraft" styleClass="card-sub-hint"/>
+                            </VBox>
+                            <Region HBox.hgrow="ALWAYS"/>
+                            <Label fx:id="ramQualityBadge" text="ÓPTIMO" styleClass="status-chip-good"/>
+                            <Label fx:id="ramValueLabel" text="4.0 GB · 4096 MB" styleClass="ram-value-pill"/>
+                        </HBox>
+
+                        <Slider fx:id="ramSlider" styleClass="tactical-slider" showTickLabels="true" showTickMarks="true"/>
+
+                        <HBox spacing="6" alignment="CENTER_LEFT">
+                            <Label text="Rápido:" styleClass="card-sub-hint"/>
+                            <Button fx:id="ramPreset2Btn" text="2 GB" onAction="#onRamPreset2" styleClass="btn-preset-chip"/>
+                            <Button fx:id="ramPreset4Btn" text="4 GB" onAction="#onRamPreset4" styleClass="btn-preset-chip"/>
+                            <Button fx:id="ramPreset6Btn" text="6 GB" onAction="#onRamPreset6" styleClass="btn-preset-chip"/>
+                            <Button fx:id="ramPreset8Btn" text="8 GB" onAction="#onRamPreset8" styleClass="btn-preset-chip"/>
+                            <Button fx:id="ramPreset12Btn" text="12 GB" onAction="#onRamPreset12" styleClass="btn-preset-chip"/>
+                        </HBox>
+
+                        <Label fx:id="ramSystemHintLabel" text="Detectando memoria del equipo..." styleClass="ram-hint-label"/>
+                    </VBox>
+
+                    <VBox styleClass="settings-card" spacing="6">
+                        <CheckBox fx:id="optimizeJvmCheck"
+                                  text="Optimización automática de memoria (G1GC de baja latencia)"
+                                  styleClass="tactical-checkbox"/>
+                        <Label text="Aplica parámetros recomendados de Java para reducir micro-tirones durante el evento."
+                               wrapText="true"
+                               styleClass="card-sub-hint">
+                            <padding>
+                                <Insets left="24"/>
+                            </padding>
+                        </Label>
+                    </VBox>
+                </VBox>
+
+                <!-- TAB 2: PANTALLA -->
+                <VBox fx:id="displayPane" spacing="12" visible="false" managed="false">
+                    <VBox styleClass="settings-card" spacing="10">
+                        <HBox alignment="CENTER_LEFT" spacing="8">
+                            <VBox spacing="1">
+                                <Label text="RESOLUCIÓN DE VENTANA" styleClass="form-label"/>
+                                <Label text="Define el tamaño inicial al abrir Minecraft" styleClass="card-sub-hint"/>
+                            </VBox>
+                            <Region HBox.hgrow="ALWAYS"/>
+                            <Label fx:id="aspectRatioBadge" text="16:9 · HD" styleClass="ram-value-pill"/>
+                        </HBox>
+
+                        <HBox spacing="8" alignment="CENTER_LEFT">
+                            <TextField fx:id="resWidthField" prefWidth="96" promptText="1280" styleClass="modal-input"/>
+                            <Label text="×" styleClass="form-label"/>
+                            <TextField fx:id="resHeightField" prefWidth="96" promptText="720" styleClass="modal-input"/>
+                            <Label text="px" styleClass="card-sub-hint"/>
+                            <Region HBox.hgrow="ALWAYS"/>
+                            <Button fx:id="detectMonitorBtn" text="Usar resolución del monitor" onAction="#onDetectMonitor" styleClass="btn-secondary-small"/>
+                        </HBox>
+
+                        <HBox spacing="6" alignment="CENTER_LEFT">
+                            <Button fx:id="preset480Btn" text="854×480" onAction="#onPreset480" styleClass="btn-preset-chip"/>
+                            <Button fx:id="preset720Btn" text="1280×720" onAction="#onPreset720" styleClass="btn-preset-chip"/>
+                            <Button fx:id="preset900Btn" text="1600×900" onAction="#onPreset900" styleClass="btn-preset-chip"/>
+                            <Button fx:id="preset1080Btn" text="1920×1080" onAction="#onPreset1080" styleClass="btn-preset-chip"/>
+                            <Button fx:id="preset1440Btn" text="2560×1440" onAction="#onPreset1440" styleClass="btn-preset-chip"/>
+                        </HBox>
+                    </VBox>
+
+                    <VBox styleClass="settings-card" spacing="6">
+                        <CheckBox fx:id="fullscreenCheck"
+                                  text="Iniciar Minecraft en pantalla completa"
+                                  styleClass="tactical-checkbox"/>
+                        <Label text="Oculta los bordes de ventana y adapta el juego automáticamente a tu pantalla principal."
+                               wrapText="true"
+                               styleClass="card-sub-hint">
+                            <padding>
+                                <Insets left="24"/>
+                            </padding>
+                        </Label>
+                    </VBox>
+                </VBox>
+
+                <!-- TAB 3: GENERAL -->
+                <VBox fx:id="generalPane" spacing="11" visible="false" managed="false">
+                    <VBox styleClass="settings-card" spacing="7">
+                        <Label text="CARPETA DE INSTANCIA (.dixeolauncher)" styleClass="form-label"/>
+                        <HBox spacing="7" alignment="CENTER_LEFT">
+                            <TextField fx:id="instanceDirField" HBox.hgrow="ALWAYS" styleClass="modal-input"/>
+                            <Button fx:id="browseBtn" text="Cambiar..." onAction="#onBrowseInstanceDir" styleClass="btn-secondary-small"/>
+                            <Button fx:id="openFolderBtn" text="Abrir carpeta" onAction="#onOpenInstanceDir" styleClass="btn-secondary-small"/>
+                        </HBox>
+                    </VBox>
+
+                    <VBox styleClass="settings-card" spacing="7">
+                        <HBox alignment="CENTER_LEFT" spacing="8">
+                            <Label text="VOLUMEN DE INTERFAZ" styleClass="form-label"/>
+                            <Region HBox.hgrow="ALWAYS"/>
+                            <Button fx:id="muteToggleBtn" text="Silenciar" onAction="#onToggleMute" styleClass="btn-preset-chip"/>
+                            <Label fx:id="volumeValueLabel" text="80%" styleClass="ram-value-pill"/>
+                        </HBox>
+                        <Slider fx:id="volumeSlider" styleClass="tactical-slider" showTickLabels="true" showTickMarks="true"/>
+                    </VBox>
+
+                    <VBox styleClass="settings-card" spacing="9">
+                        <CheckBox fx:id="closeOnLaunchCheck"
+                                  text="Cerrar DixeoLauncher automáticamente al iniciar Minecraft"
+                                  styleClass="tactical-checkbox"/>
+                        <HBox alignment="CENTER_LEFT" spacing="10">
+                            <VBox spacing="1" HBox.hgrow="ALWAYS">
+                                <Label text="Integridad del paquete de mods" styleClass="card-inline-title"/>
+                                <Label text="Comprueba que todos los archivos y recursos estén intactos." styleClass="card-sub-hint"/>
+                            </VBox>
+                            <Button fx:id="verifyModpackBtn" text="Verificar archivos" onAction="#onVerifyModpackClick" styleClass="btn-secondary-small"/>
+                        </HBox>
+                    </VBox>
+                </VBox>
+
+            </StackPane>
+        </HBox>
+
+        <!-- Error de validación -->
         <Label fx:id="validationErrorLabel" text="" styleClass="validation-error"/>
 
         <Region styleClass="modal-divider"/>
 
         <!-- Pie Modal -->
         <HBox alignment="CENTER_RIGHT" spacing="10">
-            <Button fx:id="resetBtn" text="Restablecer" onAction="#onResetDefaults" styleClass="btn-secondary-small"/>
+            <Button fx:id="resetBtn" text="Restablecer valores" onAction="#onResetDefaults" styleClass="btn-secondary-small"/>
             <Region HBox.hgrow="ALWAYS"/>
             <Button fx:id="cancelBtn" text="Cancelar" onAction="#onCancel" styleClass="btn-configure"/>
             <Button fx:id="saveBtn" text="Guardar Cambios" onAction="#onSave" styleClass="btn-save"/>

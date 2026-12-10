@@ -4,6 +4,7 @@ module com.shadow.dixeolauncher {
     requires javafx.graphics;
     requires java.net.http;
     requires java.desktop;
+    requires jdk.management;
     requires com.google.gson;
 
     opens com.shadow.dixeolauncher to javafx.fxml, javafx.graphics;
@@ -14,6 +15,7 @@ module com.shadow.dixeolauncher {
     exports com.shadow.dixeolauncher.model;
     exports com.shadow.dixeolauncher.service.audio;
     exports com.shadow.dixeolauncher.service.config;
+    exports com.shadow.dixeolauncher.service.diagnostic;
     exports com.shadow.dixeolauncher.service.updater;
     exports com.shadow.dixeolauncher.service.minecraft;
     exports com.shadow.dixeolauncher.ui.controller;

@@ -14,7 +14,7 @@ public class ModpackManifest {
 	private List<ModEntry> mods;
 
 	public ModpackManifest() {
-		this.modpackVersion = "1.0.0-EVENTO";
+		this.modpackVersion = "1.0.3-EVENTO";
 		this.minecraftVersion = "1.21.4";
 		this.fabricLoaderVersion = "0.18.4";
 		this.serverAddress = "kanosquidgames.ddns.net";

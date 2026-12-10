@@ -27,8 +27,8 @@ public final class ManifestGenerator {
 	private static final Path DEFAULT_SOURCE_DIR = Paths.get("C:\\Users\\Mathias\\Desktop\\ExportModpack");
 	private static final Path DEFAULT_OUTPUT_DIR = Paths
 			.get("C:\\Users\\Mathias\\Desktop\\ExportModpack_ReleaseAssets");
-	private static final String RELEASE_DOWNLOAD_BASE_URL = "https://github.com/Matyalexiss/Modpack/releases/download/v1.0.2.1/";
-	private static final String MODPACK_VERSION = "1.0.2.1";
+	private static final String RELEASE_DOWNLOAD_BASE_URL = "https://github.com/Matyalexiss/Modpack/releases/download/v2.0.1/";
+	private static final String MODPACK_VERSION = "2.0.1";
 	private static final String MINECRAFT_VERSION = "1.21.4";
 
 	private ManifestGenerator() {

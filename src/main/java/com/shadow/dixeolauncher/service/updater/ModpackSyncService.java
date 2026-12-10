@@ -9,6 +9,7 @@ import javafx.application.Platform;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -30,10 +31,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 
 // Motor unificado de instalacion automatica: Java 21 portatil, Mojang Assets 1.21.4 y sincronizacion del modpack
@@ -51,7 +54,8 @@ public final class ModpackSyncService {
 
 	// Constantes internas del modpack EscondidasMola (sin exponer URLs en la interfaz)
 	private static final String INTERNAL_MANIFEST_URL = "https://github.com/Matyalexiss/Modpack/releases/latest/download/manifest.json";
-	private static final int MANIFEST_DOWNLOAD_THREADS = 8;
+	private static final int MANIFEST_DOWNLOAD_THREADS = 5;
+	private static final int MAX_DOWNLOAD_RETRIES = 3;
 	private static final String FABRIC_VERSION_PACKAGE_URL = "";
 	private static final String LIBRARIES_PACKAGE_URL = "";
 	private static final String VANILLA_PACKAGE_URL = "";
@@ -74,7 +78,8 @@ public final class ModpackSyncService {
 
 	public ModpackSyncService() {
 		this.httpClient = HttpClient.newBuilder()
-			.connectTimeout(Duration.ofSeconds(12))
+			.version(HttpClient.Version.HTTP_1_1)
+			.connectTimeout(Duration.ofSeconds(15))
 			.followRedirects(HttpClient.Redirect.ALWAYS)
 			.build();
 		this.javaRuntimeService = new JavaRuntimeService();
@@ -86,25 +91,46 @@ public final class ModpackSyncService {
 		LauncherConfig config,
 		BiConsumer<Double, String> progressCallback
 	) {
-		return CompletableFuture.supplyAsync(() -> syncInternal(config, progressCallback), SYNC_EXECUTOR);
+		return syncModpackAsync(config, false, progressCallback);
 	}
 
-	private SyncResult syncInternal(LauncherConfig config, BiConsumer<Double, String> progressCallback) {
+	public CompletableFuture<SyncResult> syncModpackAsync(
+		LauncherConfig config,
+		boolean skipJavaCheck,
+		BiConsumer<Double, String> progressCallback
+	) {
+		return CompletableFuture.supplyAsync(() -> syncInternal(config, skipJavaCheck, progressCallback), SYNC_EXECUTOR);
+	}
+
+	private SyncResult syncInternal(LauncherConfig config, boolean skipJavaCheck, BiConsumer<Double, String> progressCallback) {
 		Path instanceDir = Paths.get(config.getInstanceDirectory()).toAbsolutePath().normalize();
 		ensureInstanceStructure(instanceDir);
 
-		// 1. Verificar o descargar Java 21 portatil (0.00 -> 0.30)
+		// 1. Verificar o descargar Java 21 (portatil en instance/runtime o Java 21 del sistema) (0.00 -> 0.30)
 		try {
-			if (!javaRuntimeService.isRuntimeInstalled(instanceDir)) {
-				javaRuntimeService.ensureJavaRuntime(instanceDir, (p, msg) ->
-					reportProgress(progressCallback, p * 0.30, msg)
-				);
+			if (skipJavaCheck) {
+				reportProgress(progressCallback, 0.30, "Entorno Java 21 listo.");
+			} else if (!javaRuntimeService.isRuntimeInstalled(instanceDir)) {
+				Path fallbackSystemJava = javaRuntimeService.findSystemJava21();
+				try {
+					javaRuntimeService.ensureJavaRuntime(instanceDir, (p, msg) ->
+						reportProgress(progressCallback, p * 0.30, msg)
+					);
+				} catch (IOException ex) {
+					if (fallbackSystemJava != null) {
+						reportProgress(progressCallback, 0.30, "Usando Java 21 del sistema: " + fallbackSystemJava);
+					} else {
+						throw ex;
+					}
+				}
+			} else {
+				reportProgress(progressCallback, 0.30, "Java 21 portatil verificado.");
 			}
 		} catch (InterruptedException ex) {
 			Thread.currentThread().interrupt();
 			return new SyncResult(true, 0, 0, config.getInstalledModpackVersion(), "17", "Instalacion de Java interrumpida");
 		} catch (IOException ex) {
-			throw new RuntimeException("Error instalando Java 21 portatil: " + ex.getMessage(), ex);
+			throw new RuntimeException("No se pudo instalar o detectar Java 21: " + ex.getMessage(), ex);
 		}
 
 		// 2. Verificar o descargar Assets oficiales de Mojang (0.30 -> 0.65)
@@ -182,11 +208,9 @@ public final class ModpackSyncService {
 			Path modsDir = instanceDir.resolve("mods");
 			Path configDir = instanceDir.resolve("config");
 
-			// Limpia mods y config unicamente cuando cambia la version del manifest remoto
+			// Conserva mods/configs manuales del jugador; solo descarga o actualiza los archivos del paquete
 			if (versionChanged) {
 				reportProgress(progressCallback, 0.68, "Actualizando modpack a v" + remoteVersion + "...");
-				deleteDirectoryContents(modsDir);
-				deleteDirectoryContents(configDir);
 			}
 
 			List<CompletableFuture<Void>> tasks = new ArrayList<>();
@@ -238,33 +262,48 @@ public final class ModpackSyncService {
 		String assetIndexId,
 		BiConsumer<Double, String> progressCallback
 	) {
+		ModpackManifest manifest;
 		try {
-			reportProgress(progressCallback, 0.68, "Consultando manifest remoto...");
-			ModpackManifest manifest = fetchRemoteManifest(INTERNAL_MANIFEST_URL);
+			reportProgress(progressCallback, 0.68, "Consultando manifest remoto en GitHub...");
+			manifest = fetchRemoteManifest(INTERNAL_MANIFEST_URL);
+		} catch (Exception ex) {
+			System.err.println("[ModpackSyncService] Error consultando manifest remoto: " + ex.getMessage());
+			if (isOfflineCacheComplete(instanceDir)) {
+				reportProgress(progressCallback, 0.75, "Sin conexion a GitHub, usando cache local verificada...");
+				return runLocalOfflineVerification(instanceDir, config, assetIndexId, progressCallback);
+			}
+			throw new RuntimeException(
+				"No se pudo descargar el catalogo de mods desde GitHub y la cache local esta incompleta: " + ex.getMessage(),
+				ex
+			);
+		}
+
+		try {
 			String remoteVersion = manifest.getModpackVersion() != null && !manifest.getModpackVersion().isBlank()
 				? manifest.getModpackVersion().trim()
 				: config.getInstalledModpackVersion();
 			String localVersion = readInstalledVersion(instanceDir);
 			boolean versionChanged = !remoteVersion.equals(localVersion);
-			boolean fastCheckOnly = !versionChanged
-				&& Files.isRegularFile(instanceDir.resolve("versions").resolve("Escondidas").resolve("Escondidas.json"))
-				&& Files.isDirectory(instanceDir.resolve("mods"))
-				&& countJarFiles(instanceDir.resolve("libraries")) > 20
-				&& javaRuntimeService.isRuntimeInstalled(instanceDir);
 
-			if (versionChanged) {
-				reportProgress(progressCallback, 0.70, "Limpiando mods/config para actualizar a v" + remoteVersion + "...");
-				deleteDirectoryContents(instanceDir.resolve("mods"));
-				deleteDirectoryContents(instanceDir.resolve("config"));
-			} else if (fastCheckOnly) {
-				reportProgress(progressCallback, 0.70, "Verificacion rapida de modpack v" + remoteVersion + "...");
-			}
+			reportProgress(
+				progressCallback,
+				0.70,
+				versionChanged
+					? "Actualizando modpack a v" + remoteVersion + " (conservando mods locales)..."
+					: "Verificando integridad de modpack v" + remoteVersion + "..."
+			);
 
 			List<ModpackManifest.ModEntry> entries = manifest.getMods();
+			if (entries == null || entries.isEmpty()) {
+				throw new IOException("El manifest remoto de GitHub no contiene archivos.");
+			}
+
 			int total = entries.size();
 			AtomicInteger processed = new AtomicInteger(0);
 			AtomicInteger verified = new AtomicInteger(0);
 			AtomicInteger downloaded = new AtomicInteger(0);
+			AtomicLong totalBytesDownloaded = new AtomicLong(0);
+			long syncStartNanos = System.nanoTime();
 			AtomicReference<Throwable> firstError = new AtomicReference<>();
 
 			ExecutorService downloadPool = Executors.newFixedThreadPool(MANIFEST_DOWNLOAD_THREADS, r -> {
@@ -290,25 +329,23 @@ public final class ModpackSyncService {
 						}
 
 						try {
-							boolean fileReady = false;
-							if (Files.isRegularFile(targetFile)) {
-								if (fastCheckOnly || entry.getSha256() == null || entry.getSha256().isBlank()) {
-									fileReady = true;
-								} else {
-									String actualHash = computeSha256(targetFile);
-									fileReady = entry.getSha256().equalsIgnoreCase(actualHash);
-								}
-							}
+							boolean fileReady = isEntryValidOnDisk(targetFile, entry);
 
 							if (!fileReady && entry.getUrl() != null && !entry.getUrl().isBlank()) {
 								try {
-									downloadFile(entry.getUrl(), targetFile);
+									long bytes = downloadFileWithRetry(entry.getUrl(), targetFile, entry.getSizeBytes(), displayName);
+									totalBytesDownloaded.addAndGet(bytes);
 
 									if (entry.getSha256() != null && !entry.getSha256().isBlank()) {
 										String downloadedHash = computeSha256(targetFile);
 										if (!entry.getSha256().equalsIgnoreCase(downloadedHash)) {
+											Files.deleteIfExists(targetFile);
 											throw new IOException("Hash SHA-256 invalido tras descargar " + displayName);
 										}
+									}
+									if (isArchivePath(targetFile) && !isValidArchive(targetFile)) {
+										Files.deleteIfExists(targetFile);
+										throw new IOException("Archivo JAR/ZIP corrupto tras descargar " + displayName);
 									}
 									downloaded.incrementAndGet();
 								} catch (IOException downloadEx) {
@@ -320,6 +357,8 @@ public final class ModpackSyncService {
 										throw downloadEx;
 									}
 								}
+							} else if (!fileReady) {
+								throw new IOException("Falta URL de descarga para archivo requerido: " + displayName);
 							} else {
 								verified.incrementAndGet();
 							}
@@ -328,7 +367,12 @@ public final class ModpackSyncService {
 						} finally {
 							int current = processed.incrementAndGet();
 							double progress = 0.70 + (0.20 * current / Math.max(1, total));
-							reportProgress(progressCallback, progress, "Sincronizando modpack [" + current + "/" + total + "] " + displayName);
+							String speedSuffix = formatSpeedSuffix(totalBytesDownloaded.get(), syncStartNanos);
+							reportProgress(
+								progressCallback,
+								progress,
+								"Sincronizando modpack [" + current + "/" + total + "] " + displayName + speedSuffix
+							);
 						}
 					});
 				}
@@ -345,7 +389,7 @@ public final class ModpackSyncService {
 				throw new RuntimeException(err);
 			}
 
-			// Descarga librerias vanilla 1.21.4 faltantes usando versions/1.21.4/1.21.4.json (0.90 -> 0.99)
+			// Descarga y verifica librerias Minecraft 1.21.4 + Fabric Loader (0.90 -> 0.99)
 			int libsDownloaded = mojangLibrariesService.syncLibraries(instanceDir, (p, msg) ->
 				reportProgress(progressCallback, 0.90 + (p * 0.09), msg)
 			);
@@ -355,8 +399,9 @@ public final class ModpackSyncService {
 			reportProgress(progressCallback, 1.0, "Sincronizacion completada (v" + remoteVersion + ")");
 			return new SyncResult(false, verified.get(), downloaded.get() + libsDownloaded, remoteVersion, assetIndexId, "Sincronizado");
 		} catch (Exception ex) {
-			reportProgress(progressCallback, 0.75, "Servidor de mods no disponible, usando verificacion local...");
-			return runLocalOfflineVerification(instanceDir, config, assetIndexId, progressCallback);
+			System.err.println("[ModpackSyncService] Error sincronizando archivos del modpack: " + ex.getMessage());
+			ex.printStackTrace();
+			throw new RuntimeException("Error instalando archivos del modpack: " + ex.getMessage(), ex);
 		}
 	}
 
@@ -416,37 +461,81 @@ public final class ModpackSyncService {
 
 	private ModpackManifest fetchRemoteManifest(String manifestUrl) throws IOException, InterruptedException {
 		HttpRequest request = HttpRequest.newBuilder(URI.create(manifestUrl))
-			.timeout(Duration.ofSeconds(5))
+			.timeout(Duration.ofSeconds(25))
 			.header("User-Agent", "DixeoLauncher/1.0")
+			.header("Accept", "application/json")
 			.GET()
 			.build();
 
-		HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-		if (response.statusCode() < 200 || response.statusCode() >= 300) {
-			throw new IOException("HTTP " + response.statusCode() + " al descargar manifest.json");
+		IOException lastEx = null;
+		for (int attempt = 1; attempt <= MAX_DOWNLOAD_RETRIES; attempt++) {
+			try {
+				HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+				if (response.statusCode() < 200 || response.statusCode() >= 300) {
+					throw new IOException("HTTP " + response.statusCode() + " al descargar manifest.json");
+				}
+				ModpackManifest parsed = GSON.fromJson(response.body(), ModpackManifest.class);
+				if (parsed == null || parsed.getMods() == null || parsed.getMods().isEmpty()) {
+					throw new IOException("manifest.json vacio o invalido");
+				}
+				return parsed;
+			} catch (IOException ex) {
+				lastEx = ex;
+				if (attempt < MAX_DOWNLOAD_RETRIES) {
+					Thread.sleep(600L * attempt);
+				}
+			}
 		}
-		ModpackManifest parsed = GSON.fromJson(response.body(), ModpackManifest.class);
-		return parsed != null ? parsed : ModpackManifest.createDefaultLocalManifest();
+		throw lastEx;
 	}
 
-	private void downloadFile(String fileUrl, Path targetFile) throws IOException, InterruptedException {
+	private long downloadFileWithRetry(
+		String fileUrl,
+		Path targetFile,
+		long expectedSizeBytes,
+		String displayName
+	) throws IOException, InterruptedException {
+		IOException lastEx = null;
+		for (int attempt = 1; attempt <= MAX_DOWNLOAD_RETRIES; attempt++) {
+			try {
+				long bytes = downloadFile(fileUrl, targetFile);
+				if (bytes <= 0 || (expectedSizeBytes > 0 && bytes != expectedSizeBytes)) {
+					Files.deleteIfExists(targetFile);
+					throw new IOException(
+						"Tamano incompleto descargando " + displayName
+							+ " (recibidos " + bytes + " bytes, esperados " + expectedSizeBytes + ")"
+					);
+				}
+				return bytes;
+			} catch (IOException ex) {
+				lastEx = ex;
+				if (attempt < MAX_DOWNLOAD_RETRIES) {
+					Thread.sleep(500L * attempt);
+				}
+			}
+		}
+		throw lastEx;
+	}
+
+	private long downloadFile(String fileUrl, Path targetFile) throws IOException, InterruptedException {
 		if (targetFile.getParent() != null) {
 			Files.createDirectories(targetFile.getParent());
 		}
 
-		int status = attemptDownload(fileUrl, targetFile);
-		if (status == 404) {
+		long bytes = attemptDownload(fileUrl, targetFile);
+		if (bytes == -404) {
 			String normalizedUrl = normalizeGitHubAssetUrl(fileUrl);
 			if (!normalizedUrl.equals(fileUrl)) {
-				status = attemptDownload(normalizedUrl, targetFile);
+				bytes = attemptDownload(normalizedUrl, targetFile);
 			}
 		}
-		if (status < 200 || status >= 300) {
-			throw new IOException("HTTP " + status + " descargando " + fileUrl);
+		if (bytes < 0) {
+			throw new IOException("HTTP " + (-bytes) + " descargando " + fileUrl);
 		}
+		return bytes;
 	}
 
-	private int attemptDownload(String fileUrl, Path targetFile) throws IOException, InterruptedException {
+	private long attemptDownload(String fileUrl, Path targetFile) throws IOException, InterruptedException {
 		String safeUrl = fileUrl.replace(" ", "%20");
 		HttpRequest request = HttpRequest.newBuilder(URI.create(safeUrl))
 			.timeout(Duration.ofMinutes(2))
@@ -455,14 +544,100 @@ public final class ModpackSyncService {
 			.build();
 
 		Path tempFile = targetFile.resolveSibling(targetFile.getFileName() + ".part");
-		HttpResponse<Path> response = httpClient.send(request, HttpResponse.BodyHandlers.ofFile(tempFile));
+		HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
 		int status = response.statusCode();
 		if (status < 200 || status >= 300) {
+			try (InputStream ignored = response.body()) {
+			} catch (IOException ignored) {
+			}
 			Files.deleteIfExists(tempFile);
-			return status;
+			return -status;
 		}
+
+		long totalRead = 0;
+		byte[] buffer = new byte[16384];
+		try (InputStream in = response.body();
+			 OutputStream out = Files.newOutputStream(tempFile)) {
+			int read;
+			while ((read = in.read(buffer)) != -1) {
+				out.write(buffer, 0, read);
+				totalRead += read;
+			}
+		} catch (IOException ex) {
+			Files.deleteIfExists(tempFile);
+			throw ex;
+		}
+
+		if (totalRead <= 0) {
+			Files.deleteIfExists(tempFile);
+			throw new IOException("Archivo descargado vacio (0 bytes): " + fileUrl);
+		}
+
 		Files.move(tempFile, targetFile, StandardCopyOption.REPLACE_EXISTING);
-		return status;
+		return totalRead;
+	}
+
+	private boolean isEntryValidOnDisk(Path targetFile, ModpackManifest.ModEntry entry) {
+		try {
+			if (!Files.isRegularFile(targetFile)) {
+				return false;
+			}
+			long size = Files.size(targetFile);
+			if (size <= 0) {
+				return false;
+			}
+			if (entry.getSizeBytes() > 0 && size != entry.getSizeBytes()) {
+				return false;
+			}
+			if (isArchivePath(targetFile) && !isValidArchive(targetFile)) {
+				return false;
+			}
+			if (entry.getSha256() != null && !entry.getSha256().isBlank()) {
+				String actualHash = computeSha256(targetFile);
+				return entry.getSha256().equalsIgnoreCase(actualHash);
+			}
+			return true;
+		} catch (IOException ex) {
+			return false;
+		}
+	}
+
+	private boolean isOfflineCacheComplete(Path instanceDir) {
+		Path fabricJson = instanceDir.resolve("versions").resolve("Escondidas").resolve("Escondidas.json");
+		Path vanillaJar = instanceDir.resolve("versions").resolve("1.21.4").resolve("1.21.4.jar");
+		try {
+			return Files.isRegularFile(fabricJson) && Files.size(fabricJson) > 0
+				&& Files.isRegularFile(vanillaJar) && Files.size(vanillaJar) > 0
+				&& countJarFiles(instanceDir.resolve("mods")) >= 5
+				&& countJarFiles(instanceDir.resolve("libraries")) >= 25;
+		} catch (IOException ex) {
+			return false;
+		}
+	}
+
+	private boolean isArchivePath(Path path) {
+		String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
+		return name.endsWith(".jar") || name.endsWith(".zip");
+	}
+
+	private boolean isValidArchive(Path archivePath) {
+		try (ZipFile zip = new ZipFile(archivePath.toFile())) {
+			return zip.size() > 0;
+		} catch (Exception ex) {
+			return false;
+		}
+	}
+
+	private String formatSpeedSuffix(long bytesDownloaded, long startNanos) {
+		if (bytesDownloaded < 4096) {
+			return "";
+		}
+		double elapsedSeconds = Math.max(0.25, (System.nanoTime() - startNanos) / 1_000_000_000.0);
+		double bytesPerSecond = bytesDownloaded / elapsedSeconds;
+		if (bytesPerSecond >= 1024 * 1024) {
+			return String.format(Locale.ROOT, " · %.1f MB/s", bytesPerSecond / (1024.0 * 1024.0));
+		}
+		return String.format(Locale.ROOT, " · %.0f KB/s", bytesPerSecond / 1024.0);
 	}
 
 	private String normalizeGitHubAssetUrl(String fileUrl) {

@@ -12,7 +12,7 @@ public class LauncherConfig {
 	public static final int DEFAULT_HEIGHT = 720;
 	public static final int DEFAULT_UI_VOLUME = 80;
 	public static final String DEFAULT_SERVER_ADDRESS = "kanosquidgames.ddns.net";
-	public static final String DEFAULT_DISCORD_URL = "https://discord.gg/escondidasmola";
+	public static final String DEFAULT_DISCORD_URL = "https://discord.gg/bH7yfdatn";
 
 	private String username;
 	private int ramMb;
@@ -21,6 +21,8 @@ public class LauncherConfig {
 	private int resolutionHeight;
 	private Integer uiVolume;
 	private boolean closeOnLaunch;
+	private boolean fullscreen;
+	private Boolean optimizeJvm;
 	private String discordInviteUrl;
 	private String serverAddress;
 	private String installedModpackVersion;
@@ -49,9 +51,11 @@ public class LauncherConfig {
 		this.resolutionHeight = DEFAULT_HEIGHT;
 		this.uiVolume = DEFAULT_UI_VOLUME;
 		this.closeOnLaunch = false;
+		this.fullscreen = false;
+		this.optimizeJvm = Boolean.TRUE;
 		this.discordInviteUrl = DEFAULT_DISCORD_URL;
 		this.serverAddress = DEFAULT_SERVER_ADDRESS;
-		this.installedModpackVersion = "1.0.0-EVENTO";
+		this.installedModpackVersion = "1.0.3-EVENTO";
 	}
 
 	// Valida y sanea valores nulos o fuera de rango tras deserializar desde JSON
@@ -85,13 +89,16 @@ public class LauncherConfig {
 		if (discordInviteUrl == null || discordInviteUrl.isBlank()) {
 			discordInviteUrl = DEFAULT_DISCORD_URL;
 		}
+		if (optimizeJvm == null) {
+			optimizeJvm = Boolean.TRUE;
+		}
 		if (serverAddress == null || serverAddress.isBlank() || "localhost".equalsIgnoreCase(serverAddress.trim())) {
 			serverAddress = DEFAULT_SERVER_ADDRESS;
 		} else {
 			serverAddress = serverAddress.trim();
 		}
 		if (installedModpackVersion == null || installedModpackVersion.isBlank()) {
-			installedModpackVersion = "1.0.0-EVENTO";
+			installedModpackVersion = "1.0.3-EVENTO";
 		}
 	}
 
@@ -104,6 +111,8 @@ public class LauncherConfig {
 		clone.resolutionHeight = this.resolutionHeight;
 		clone.uiVolume = this.uiVolume;
 		clone.closeOnLaunch = this.closeOnLaunch;
+		clone.fullscreen = this.fullscreen;
+		clone.optimizeJvm = this.optimizeJvm;
 		clone.discordInviteUrl = this.discordInviteUrl;
 		clone.serverAddress = this.serverAddress;
 		clone.installedModpackVersion = this.installedModpackVersion;
@@ -165,6 +174,22 @@ public class LauncherConfig {
 
 	public void setCloseOnLaunch(boolean closeOnLaunch) {
 		this.closeOnLaunch = closeOnLaunch;
+	}
+
+	public boolean isFullscreen() {
+		return fullscreen;
+	}
+
+	public void setFullscreen(boolean fullscreen) {
+		this.fullscreen = fullscreen;
+	}
+
+	public boolean isOptimizeJvm() {
+		return optimizeJvm == null || optimizeJvm;
+	}
+
+	public void setOptimizeJvm(boolean optimizeJvm) {
+		this.optimizeJvm = optimizeJvm;
 	}
 
 	public String getDiscordInviteUrl() {
